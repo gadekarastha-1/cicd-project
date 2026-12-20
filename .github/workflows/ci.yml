@@ -1,4 +1,4 @@
-name: Node.js CI
+name: Node.js CI and Docker CD
 
 on:
   push:
@@ -35,3 +35,16 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t myapp:test .
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push Docker image
+        if: github.event_name == 'push'
+        run: |
+          docker tag myapp:test asgadekar/cicd-project:latest
+          docker push asgadekar/cicd-project:latest
