@@ -1,8 +1,10 @@
+
 pipeline {
     agent any
 
     environment {
         IMAGE_NAME = 'asgadekar/cicd-project'
+        BACKUP_IMAGE = 'asgadekar/cicd-project:rollback-backup'
     }
 
     stages {
@@ -89,30 +91,71 @@ pipeline {
                     sh '''
                         ssh -i "$SSH_KEY" \
                         -o StrictHostKeyChecking=no \
-                        "$SSH_USER@172.31.0.58" '
-                            set -e
+                        "$SSH_USER@172.31.0.58" \
+                        "NEW_IMAGE='${IMAGE_NAME}:${IMAGE_TAG}' BACKUP_IMAGE='${BACKUP_IMAGE}' bash -s" <<'REMOTE_SCRIPT'
 
-                            sudo docker pull asgadekar/cicd-project:build-'${BUILD_NUMBER}'
+                        set -e
 
-                            sudo docker rm -f cicd-project-staging || true
+                        OLD_IMAGE=$(sudo docker inspect \
+                            --format='{{.Config.Image}}' \
+                            cicd-project-staging 2>/dev/null || true)
 
-                            sudo docker run -d \
-                                --name cicd-project-staging \
-                                --restart unless-stopped \
-                                -p 3000:3000 \
-                                asgadekar/cicd-project:build-'${BUILD_NUMBER}'
+                        if [ -z "$OLD_IMAGE" ]; then
+                            OLD_IMAGE="$BACKUP_IMAGE"
+                        fi
 
-                            for i in $(seq 1 10); do
-                                if curl -fsS http://localhost:3000/health; then
-                                    echo "Staging deployment successful!"
-                                    exit 0
-                                fi
-                                sleep 3
-                            done
+                        echo "Previous image: $OLD_IMAGE"
+                        echo "New image: $NEW_IMAGE"
 
-                            echo "Staging health check failed!"
-                            exit 1
-                        '
+                        sudo docker pull "$NEW_IMAGE"
+
+                        sudo docker rm -f cicd-project-staging || true
+
+                        sudo docker run -d \
+                            --name cicd-project-staging \
+                            --restart unless-stopped \
+                            -p 3000:3000 \
+                            "$NEW_IMAGE"
+
+                        HEALTHY=0
+
+                        for i in $(seq 1 10); do
+                            if curl -fsS http://localhost:3000/health; then
+                                HEALTHY=1
+                                break
+                            fi
+                            sleep 3
+                        done
+
+                        if [ "$HEALTHY" -eq 1 ]; then
+                            echo "Staging deployment successful!"
+                            exit 0
+                        fi
+
+                        echo "Deployment failed. Rolling back..."
+
+                        sudo docker rm -f cicd-project-staging || true
+
+                        sudo docker pull "$OLD_IMAGE"
+
+                        sudo docker run -d \
+                            --name cicd-project-staging \
+                            --restart unless-stopped \
+                            -p 3000:3000 \
+                            "$OLD_IMAGE"
+
+                        for i in $(seq 1 10); do
+                            if curl -fsS http://localhost:3000/health; then
+                                echo "Rollback successful!"
+                                exit 1
+                            fi
+                            sleep 3
+                        done
+
+                        echo "Rollback failed!"
+                        exit 1
+
+REMOTE_SCRIPT
                     '''
                 }
             }
