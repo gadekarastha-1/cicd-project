@@ -1,3 +1,4 @@
+```groovy
 pipeline {
     agent any
 
@@ -98,6 +99,13 @@ pipeline {
                         '
                     '''
                 }
+            }
+        }
+
+        stage('Production Approval') {
+            steps {
+                input message: 'Staging deployment successful. Approve production release?',
+                      ok: 'Approve'
             }
         }
     }
