@@ -42,5 +42,24 @@ pipeline {
                 }
             }
         }
+
+        stage('Ansible Deployment') {
+            steps {
+                withCredentials([sshUserPrivateKey(
+                    credentialsId: 'ansible-target-ssh',
+                    keyFileVariable: 'SSH_KEY',
+                    usernameVariable: 'SSH_USER'
+                )]) {
+                    sh '''
+                        export ANSIBLE_HOST_KEY_CHECKING=False
+
+                        ansible-playbook \
+                        -i /var/lib/jenkins/ansible-project/inventory/hosts \
+                        /var/lib/jenkins/ansible-project/playbooks/hello.yml \
+                        --private-key "$SSH_KEY"
+                    '''
+                }
+            }
+        }
     }
 }
