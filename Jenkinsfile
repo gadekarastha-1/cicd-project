@@ -61,5 +61,44 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy to Staging') {
+            steps {
+                withCredentials([sshUserPrivateKey(
+                    credentialsId: 'ansible-target-ssh',
+                    keyFileVariable: 'SSH_KEY',
+                    usernameVariable: 'SSH_USER'
+                )]) {
+                    sh '''
+                        ssh -i "$SSH_KEY" \
+                        -o StrictHostKeyChecking=no \
+                        "$SSH_USER@172.31.0.58" '
+                            set -e
+
+                            sudo docker pull asgadekar/cicd-project:latest
+
+                            sudo docker rm -f cicd-project-staging || true
+
+                            sudo docker run -d \
+                                --name cicd-project-staging \
+                                --restart unless-stopped \
+                                -p 3000:3000 \
+                                asgadekar/cicd-project:latest
+
+                            for i in $(seq 1 10); do
+                                if curl -fsS http://localhost:3000/health; then
+                                    echo "Staging deployment successful!"
+                                    exit 0
+                                fi
+                                sleep 3
+                            done
+
+                            echo "Staging health check failed!"
+                            exit 1
+                        '
+                    '''
+                }
+            }
+        }
     }
 }
