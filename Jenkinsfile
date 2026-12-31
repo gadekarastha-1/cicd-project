@@ -1,8 +1,12 @@
-
 pipeline {
     agent any
 
+    environment {
+        IMAGE_NAME = 'asgadekar/cicd-project'
+    }
+
     stages {
+
         stage('Checkout') {
             steps {
                 git branch: 'main',
@@ -24,7 +28,15 @@ pipeline {
 
         stage('Build Docker Image') {
             steps {
-                sh 'docker build -t asgadekar/cicd-project:latest .'
+                script {
+                    env.IMAGE_TAG = "build-${BUILD_NUMBER}"
+                }
+
+                sh '''
+                    docker build \
+                    -t ${IMAGE_NAME}:${IMAGE_TAG} \
+                    -t ${IMAGE_NAME}:latest .
+                '''
             }
         }
 
@@ -36,8 +48,12 @@ pipeline {
                     passwordVariable: 'DOCKER_PASS'
                 )]) {
                     sh '''
-                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
-                        docker push asgadekar/cicd-project:latest
+                        echo "$DOCKER_PASS" | docker login \
+                        -u "$DOCKER_USER" --password-stdin
+
+                        docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                        docker push ${IMAGE_NAME}:latest
+
                         docker logout
                     '''
                 }
@@ -76,7 +92,7 @@ pipeline {
                         "$SSH_USER@172.31.0.58" '
                             set -e
 
-                            sudo docker pull asgadekar/cicd-project:latest
+                            sudo docker pull asgadekar/cicd-project:build-'${BUILD_NUMBER}'
 
                             sudo docker rm -f cicd-project-staging || true
 
@@ -84,7 +100,7 @@ pipeline {
                                 --name cicd-project-staging \
                                 --restart unless-stopped \
                                 -p 3000:3000 \
-                                asgadekar/cicd-project:latest
+                                asgadekar/cicd-project:build-'${BUILD_NUMBER}'
 
                             for i in $(seq 1 10); do
                                 if curl -fsS http://localhost:3000/health; then
